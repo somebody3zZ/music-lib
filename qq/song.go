@@ -16,13 +16,69 @@ func Search(keyword string) ([]model.Song, error) { return defaultQQ.Search(keyw
 
 func Parse(link string) (*model.Song, error) { return defaultQQ.Parse(link) }
 
+const (
+	// DefaultSearchLimit 是单次歌曲搜索默认返回条数。
+	DefaultSearchLimit = 30
+	// MaxSearchLimit 是单次歌曲搜索最多返回条数，超出后不再继续翻页。
+	MaxSearchLimit = 100
+	// qqSearchPageSize 是 QQ 搜索接口单页上限；n 传更大也只会返回 30 条。
+	qqSearchPageSize = 30
+)
+
+func normalizeSearchLimit(limit int) int {
+	if limit <= 0 {
+		return DefaultSearchLimit
+	}
+	if limit > MaxSearchLimit {
+		return MaxSearchLimit
+	}
+	return limit
+}
+
 // Search 搜索歌曲。
 func (q *QQ) Search(keyword string) ([]model.Song, error) {
+	return q.SearchWithLimit(keyword, DefaultSearchLimit)
+}
+
+// SearchWithLimit 搜索歌曲并最多返回 limit 条。QQ 接口单页最多 30 条，
+// 需要更多时按页继续拉取，并按歌曲 mid 去重。
+func (q *QQ) SearchWithLimit(keyword string, limit int) ([]model.Song, error) {
+	limit = normalizeSearchLimit(limit)
+	songs := make([]model.Song, 0, limit)
+	seen := make(map[string]struct{}, limit)
+	for page := 1; len(songs) < limit; page++ {
+		pageSongs, err := q.searchPage(keyword, page)
+		if err != nil {
+			if page == 1 {
+				return nil, err
+			}
+			break
+		}
+		added := 0
+		for _, song := range pageSongs {
+			if _, exists := seen[song.ID]; exists {
+				continue
+			}
+			seen[song.ID] = struct{}{}
+			songs = append(songs, song)
+			added++
+			if len(songs) >= limit {
+				break
+			}
+		}
+		if len(pageSongs) < qqSearchPageSize || added == 0 {
+			break
+		}
+	}
+	return songs, nil
+}
+
+func (q *QQ) searchPage(keyword string, page int) ([]model.Song, error) {
 	params := url.Values{}
 	params.Set("w", keyword)
 	params.Set("format", "json")
-	params.Set("p", "1")
-	params.Set("n", "10")
+	params.Set("p", strconv.Itoa(page))
+	params.Set("n", strconv.Itoa(qqSearchPageSize))
 	apiURL := "http://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp?" + params.Encode()
 
 	body, err := utils.Get(apiURL,

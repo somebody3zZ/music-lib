@@ -12,9 +12,31 @@ func Search(keyword string) ([]model.Song, error) { return defaultNetease.Search
 
 func Parse(link string) (*model.Song, error) { return defaultNetease.Parse(link) }
 
+const (
+	// DefaultSearchLimit 是单次歌曲搜索默认返回条数。
+	DefaultSearchLimit = 30
+	// MaxSearchLimit 是单次歌曲搜索最多返回条数，超出后按接口上限截断。
+	MaxSearchLimit = 100
+)
+
+func normalizeSearchLimit(limit int) int {
+	if limit <= 0 {
+		return DefaultSearchLimit
+	}
+	if limit > MaxSearchLimit {
+		return MaxSearchLimit
+	}
+	return limit
+}
+
 // Search 搜索歌曲。
 func (n *Netease) Search(keyword string) ([]model.Song, error) {
-	body, err := n.cloudSearch(keyword, 1, 10)
+	return n.SearchWithLimit(keyword, DefaultSearchLimit)
+}
+
+// SearchWithLimit 搜索歌曲并最多返回 limit 条。网易云搜索接口单次最多 100 条。
+func (n *Netease) SearchWithLimit(keyword string, limit int) ([]model.Song, error) {
+	body, err := n.cloudSearch(keyword, 1, normalizeSearchLimit(limit))
 	if err != nil {
 		return nil, err
 	}
